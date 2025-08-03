@@ -1,10 +1,9 @@
 import React, { useState } from "react";
-import { Lightbulb, MapPin, Star } from "lucide-react";
+import { Lightbulb, MapPin, Star, Sparkles, Zap } from "lucide-react";
 import { apiService, ApiError, FashionItemResponse } from "../../services/api";
 import { FashionPlace } from "../../types";
 import { LoadingSpinner } from "../UI/LoadingSpinner";
 import { ErrorMessage } from "../UI/ErrorMessage";
-import { Card } from "../UI/Card";
 
 export const ActionableSuggestions: React.FC = () => {
   const [userId, setUserId] = useState("");
@@ -46,52 +45,63 @@ export const ActionableSuggestions: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="text-center">
-        <h2 className="text-3xl font-bold text-gray-900 mb-2">Get Inspired</h2>
-        <p className="text-gray-600">
-          Discover personalized fashion recommendations
+    <div className="space-y-8">
+      {/* Hero Section */}
+      <div className="text-center space-y-4">
+        <div className="inline-flex items-center space-x-2 px-4 py-2 bg-white/10 rounded-full text-sm font-medium text-white mb-4">
+          <Lightbulb className="w-4 h-4" />
+          <span>AI-Powered Inspiration</span>
+        </div>
+        <h2 className="text-4xl md:text-5xl font-bold gradient-text mb-4">
+          Get Inspired
+        </h2>
+        <p className="text-xl text-gray-300 max-w-2xl mx-auto">
+          Discover personalized fashion recommendations tailored to your unique style preferences
         </p>
       </div>
 
-      <Card className="max-w-md mx-auto">
-        <form onSubmit={handleGetSuggestions} className="space-y-4">
-          <div>
-            <label
-              htmlFor="userId"
-              className="block text-sm font-medium text-gray-700 mb-2"
+      {/* Search Form */}
+      <div className="max-w-2xl mx-auto">
+        <div className="glass rounded-3xl p-8">
+          <form onSubmit={handleGetSuggestions} className="space-y-6">
+            <div>
+              <label
+                htmlFor="userId"
+                className="block text-sm font-medium text-white mb-3"
+              >
+                Describe Your Style Preferences
+              </label>
+              <input
+                type="text"
+                id="userId"
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                placeholder="e.g., 'I love minimalist style with neutral colors' or 'bohemian and artistic'"
+                className="input-modern w-full"
+                disabled={loading}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading || !userId.trim()}
+              className="w-full btn-primary text-lg py-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-3"
             >
-              Your User ID
-            </label>
-            <input
-              type="text"
-              id="userId"
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              placeholder="Enter your user ID"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-              disabled={loading}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={loading || !userId.trim()}
-            className="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white py-3 px-6 rounded-lg font-medium hover:from-blue-700 hover:to-purple-700 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
-          >
-            {loading ? (
-              <LoadingSpinner size="sm" className="text-white" />
-            ) : (
-              <>
-                <Lightbulb className="w-5 h-5" />
-                <span>Get Inspired</span>
-              </>
-            )}
-          </button>
-        </form>
-      </Card>
+              {loading ? (
+                <LoadingSpinner size="sm" className="text-white" />
+              ) : (
+                <>
+                  <Lightbulb className="w-6 h-6" />
+                  <span>Get Inspired</span>
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      </div>
 
+      {/* Error Message */}
       {error && (
-        <div className="max-w-2xl mx-auto">
+        <div className="max-w-4xl mx-auto">
           <ErrorMessage
             message={error}
             onRetry={() =>
@@ -103,28 +113,42 @@ export const ActionableSuggestions: React.FC = () => {
         </div>
       )}
 
+      {/* Results */}
       {suggestions.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {suggestions.map((place) => (
-            <Card key={place.id} hover className="space-y-3">
-              <div className="h-32 bg-gradient-to-br from-blue-100 to-purple-100 rounded-lg flex items-center justify-center">
-                <MapPin className="w-8 h-8 text-blue-500" />
-              </div>
-              <div>
-                <h3 className="font-semibold text-gray-900">{place.name}</h3>
-                <p className="text-sm text-gray-600 mb-2">{place.location}</p>
-                <div className="flex items-center space-x-2 mb-2">
-                  <Star className="w-4 h-4 text-yellow-500" />
-                  <span className="text-sm text-gray-600">
-                    {place.rating || 4.5}
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-8">
+            <h3 className="text-2xl font-bold text-white mb-2">
+              Your Personalized Recommendations
+            </h3>
+            <p className="text-gray-300">Curated just for your style preferences</p>
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {suggestions.map((place, index) => (
+              <div 
+                key={place.id} 
+                className="glass rounded-2xl p-6 card-hover animate-fade-in-up"
+                style={{ animationDelay: `${index * 0.1}s` }}
+              >
+                <div className="h-32 bg-gradient-to-br from-purple-500/20 to-pink-500/20 rounded-xl flex items-center justify-center mb-4">
+                  <MapPin className="w-8 h-8 text-purple-300" />
+                </div>
+                <div className="space-y-3">
+                  <h3 className="font-semibold text-white text-lg capitalize">{place.name}</h3>
+                  <p className="text-gray-300 text-sm">{place.location}</p>
+                  <div className="flex items-center space-x-2">
+                    <Star className="w-4 h-4 text-yellow-400" />
+                    <span className="text-sm text-gray-300">
+                      {place.rating || 4.5} rating
+                    </span>
+                  </div>
+                  <span className="inline-block px-3 py-1 bg-purple-500/20 text-purple-300 text-xs font-medium rounded-full">
+                    {place.style_focus}
                   </span>
                 </div>
-                <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded-full">
-                  {place.style_focus}
-                </span>
               </div>
-            </Card>
-          ))}
+            ))}
+          </div>
         </div>
       )}
     </div>

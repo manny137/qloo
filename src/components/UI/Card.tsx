@@ -4,17 +4,30 @@ interface CardProps {
   children: React.ReactNode;
   className?: string;
   hover?: boolean;
+  variant?: 'default' | 'glass' | 'glass-strong';
 }
 
 export const Card: React.FC<CardProps> = ({ 
   children, 
   className = '', 
-  hover = false 
+  hover = false,
+  variant = 'default'
 }) => {
+  const baseClasses = 'rounded-2xl p-6 transition-all duration-300';
+  
+  const variantClasses = {
+    default: 'bg-white shadow-sm border border-gray-100 dark:bg-gray-800 dark:border-gray-700',
+    glass: 'glass',
+    'glass-strong': 'glass-strong'
+  };
+  
+  const hoverClasses = hover ? 'card-hover' : '';
+
   return (
     <div className={`
-      bg-white rounded-xl shadow-sm border border-gray-100 p-6
-      ${hover ? 'hover:shadow-md hover:scale-105 transition-all duration-200 cursor-pointer' : ''}
+      ${baseClasses}
+      ${variantClasses[variant]}
+      ${hoverClasses}
       ${className}
     `}>
       {children}

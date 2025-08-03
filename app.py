@@ -2,7 +2,8 @@ import os
 import sys
 import json
 import requests
-from typing import List, Optional, Dict, Any
+import re
+from typing import List, Optional, Dict, Any, Tuple
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,15 +14,41 @@ from qdrant_client import QdrantClient
 import google.generativeai as genai
 import random
 
-GEMINI_API_KEY = "AIzaSyCmgKxKEWO4uEI5tlQ6XdlNGtjj6SWFUjI"
-QLOO_API_KEY = "P47XJ-8yWaXrcxRkDu7XJPCeLXvNhGLGsMKcYLWTXkA"
-QLOO_BASE_URL = "https://hackathon.api.qloo.com/v2"
-QDRANT_URL = "https://c977d41b-092f-4746-8055-e0c1974ed673.europe-west3-0.gcp.cloud.qdrant.io"
-QDRANT_API_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY2Nlc3MiOiJtIn0.-IpipKy3ymQr1qZIAvAzNZ87K1e0Qxd8B2MNKTWY07w"
+GEMINI_API_KEY = " "
+QLOO_API_KEY = " "
+QLOO_BASE_URL = " "
+QDRANT_URL = " "
+QDRANT_API_KEY = " "
 
-QDRANT_COLLECTION_NAME = "fashion_clip_recommender"
-GEMINI_EMBEDDING_MODEL = "models/text-embedding-004"
+QDRANT_COLLECTION_NAME = " "
+GEMINI_EMBEDDING_MODEL = " "
 EMBEDDING_DIMENSION = 768
+
+# Fashion-specific search enhancements
+FASHION_ATTRIBUTES = {
+    'clothing_types': [
+        'dress', 'shirt', 'pants', 'skirt', 'jacket', 'coat', 'blazer', 'sweater', 
+        'hoodie', 't-shirt', 'blouse', 'jeans', 'shorts', 'suit', 'vest', 'cardigan',
+        'tank top', 'tunic', 'jumpsuit', 'romper', 'overalls', 'kimono', 'poncho'
+    ],
+    'colors': [
+        'red', 'blue', 'green', 'yellow', 'black', 'white', 'gray', 'grey', 'brown',
+        'pink', 'purple', 'orange', 'navy', 'beige', 'cream', 'tan', 'maroon', 'burgundy',
+        'olive', 'teal', 'turquoise', 'coral', 'lavender', 'mint', 'gold', 'silver'
+    ],
+    'patterns': [
+        'solid', 'striped', 'floral', 'polka dot', 'plaid', 'checkered', 'geometric',
+        'abstract', 'animal print', 'tie dye', 'paisley', 'chevron', 'herringbone'
+    ],
+    'occasions': [
+        'casual', 'formal', 'business', 'party', 'wedding', 'beach', 'sport', 'evening',
+        'daytime', 'weekend', 'office', 'date', 'vacation', 'outdoor', 'indoor'
+    ],
+    'styles': [
+        'minimalist', 'bohemian', 'classic', 'trendy', 'vintage', 'modern', 'elegant',
+        'casual', 'formal', 'streetwear', 'athleisure', 'preppy', 'gothic', 'romantic'
+    ]
+}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -119,6 +146,15 @@ class CultureRequest(BaseModel):
 class SearchRequest(BaseModel):
     query: str = Field(..., example="red summer dress")
     style_preferences: Optional[str] = Field(None, example="I prefer elegant, formal styles")
+
+class AdvancedSearchRequest(BaseModel):
+    query: str = Field(..., example="red summer dress")
+    style_preferences: Optional[str] = Field(None, example="I prefer elegant, formal styles")
+    clothing_type: Optional[str] = Field(None, example="dress")
+    dominant_color: Optional[str] = Field(None, example="red")
+    pattern_type: Optional[str] = Field(None, example="floral")
+    occasion: Optional[str] = Field(None, example="casual")
+    limit: Optional[int] = Field(12, example=12)
 
 class AntiRecommendationRequest(BaseModel):
     current_item_description: str = Field(..., example="black formal suit")
@@ -276,24 +312,293 @@ def get_gemini_embedding(text: str) -> List[float]:
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Gemini embedding failed: {e}")
 
+def extract_fashion_attributes(query: str) -> Dict[str, List[str]]:
+    """Extract fashion-specific attributes from search query"""
+    query_lower = query.lower()
+    attributes = {
+        'clothing_types': [],
+        'colors': [],
+        'patterns': [],
+        'occasions': [],
+        'styles': []
+    }
+    
+    # Extract clothing types
+    for clothing_type in FASHION_ATTRIBUTES['clothing_types']:
+        if clothing_type in query_lower:
+            attributes['clothing_types'].append(clothing_type)
+    
+    # Extract colors
+    for color in FASHION_ATTRIBUTES['colors']:
+        if color in query_lower:
+            attributes['colors'].append(color)
+    
+    # Extract patterns
+    for pattern in FASHION_ATTRIBUTES['patterns']:
+        if pattern in query_lower:
+            attributes['patterns'].append(pattern)
+    
+    # Extract occasions
+    for occasion in FASHION_ATTRIBUTES['occasions']:
+        if occasion in query_lower:
+            attributes['occasions'].append(occasion)
+    
+    # Extract styles
+    for style in FASHION_ATTRIBUTES['styles']:
+        if style in query_lower:
+            attributes['styles'].append(style)
+    
+    return attributes
+
+def enhance_search_query(query: str, user_profile: Optional[dict] = None) -> str:
+    """Enhance search query with fashion context and user preferences"""
+    enhanced_query = query
+    
+    # Extract fashion attributes from query
+    attributes = extract_fashion_attributes(query)
+    
+    # Add user profile context if available
+    if user_profile:
+        style_pref = user_profile.get('style_preference', '')
+        color_prefs = user_profile.get('color_preference', [])
+        occasion_focus = user_profile.get('occasion_focus', [])
+        
+        if style_pref and style_pref not in enhanced_query.lower():
+            enhanced_query += f" {style_pref} style"
+        
+        if color_prefs and not any(color in enhanced_query.lower() for color in color_prefs):
+            enhanced_query += f" {color_prefs[0]} color"
+        
+        if occasion_focus and not any(occasion in enhanced_query.lower() for occasion in occasion_focus):
+            enhanced_query += f" {occasion_focus[0]} wear"
+    
+    # Add fashion context if no specific attributes found
+    if not any(attributes.values()):
+        enhanced_query += " fashion clothing apparel"
+    
+    # Use AI to enhance the query if available
+    if client_manager.is_gemini_configured():
+        try:
+            prompt = f"""
+            Enhance this fashion search query to be more specific and accurate:
+            Original query: "{query}"
+            Extracted attributes: {attributes}
+            User profile: {user_profile or 'None'}
+            
+            Create a more detailed and specific search query that will return better fashion results.
+            Focus on:
+            1. Specific clothing types and styles
+            2. Color descriptions
+            3. Pattern and texture details
+            4. Occasion and context
+            5. Fashion terminology
+            
+            Return only the enhanced query, no other text.
+            """
+            
+            model = genai.GenerativeModel('gemini-1.5-flash')
+            response = model.generate_content(prompt)
+            ai_enhanced = response.text.strip()
+            
+            # Use AI enhanced query if it's reasonable
+            if len(ai_enhanced) > len(query) and len(ai_enhanced) < 200:
+                enhanced_query = ai_enhanced
+                
+        except Exception as e:
+            print(f"AI query enhancement failed: {e}")
+            # Fall back to basic enhancement
+    
+    return enhanced_query
+
+def calculate_relevance_score(item: FashionItem, query_attributes: Dict[str, List[str]], user_profile: Optional[dict] = None) -> float:
+    """Calculate relevance score for a fashion item based on query and user profile"""
+    score = 0.0
+    
+    # Base score from vector similarity (will be normalized later)
+    score += 0.3
+    
+    # Clothing type match with semantic understanding
+    if query_attributes['clothing_types']:
+        item_type = item.clothing_type.lower()
+        for query_type in query_attributes['clothing_types']:
+            # Exact match
+            if query_type == item_type:
+                score += 0.5
+                break
+            # Partial match
+            elif query_type in item_type or item_type in query_type:
+                score += 0.4
+                break
+            # Semantic similarity (e.g., "shirt" matches "blouse", "top")
+            elif any(similar in item_type for similar in get_similar_clothing_types(query_type)):
+                score += 0.3
+                break
+    
+    # Color match with color families
+    if query_attributes['colors']:
+        item_colors = [item.dominant_color.lower()]
+        if item.secondary_color:
+            item_colors.append(item.secondary_color.lower())
+        
+        for query_color in query_attributes['colors']:
+            # Exact color match
+            if any(query_color == color for color in item_colors):
+                score += 0.4
+                break
+            # Color family match
+            elif any(is_color_family_match(query_color, color) for color in item_colors):
+                score += 0.3
+                break
+            # Partial match
+            elif any(query_color in color or color in query_color for color in item_colors):
+                score += 0.2
+                break
+    
+    # Pattern match with pattern families
+    if query_attributes['patterns'] and item.pattern_type:
+        item_pattern = item.pattern_type.lower()
+        for query_pattern in query_attributes['patterns']:
+            # Exact pattern match
+            if query_pattern == item_pattern:
+                score += 0.3
+                break
+            # Pattern family match
+            elif is_pattern_family_match(query_pattern, item_pattern):
+                score += 0.25
+                break
+            # Partial match
+            elif query_pattern in item_pattern or item_pattern in query_pattern:
+                score += 0.2
+                break
+    
+    # Occasion match with semantic understanding
+    if query_attributes['occasions']:
+        for query_occasion in query_attributes['occasions']:
+            if any(query_occasion == occasion.lower() for occasion in item.occasion_suitability):
+                score += 0.3
+                break
+            elif any(query_occasion in occasion.lower() for occasion in item.occasion_suitability):
+                score += 0.2
+                break
+    
+    # Style match
+    if query_attributes['styles']:
+        item_style_context = f"{item.clothing_type} {item.dominant_color} {' '.join(item.occasion_suitability)}"
+        for query_style in query_attributes['styles']:
+            if query_style in item_style_context.lower():
+                score += 0.2
+                break
+    
+    # User profile alignment
+    if user_profile:
+        # Style preference match
+        style_pref = user_profile.get('style_preference', '').lower()
+        if style_pref and any(style_pref in occasion.lower() for occasion in item.occasion_suitability):
+            score += 0.15
+        
+        # Color preference match
+        color_prefs = [color.lower() for color in user_profile.get('color_preference', [])]
+        item_colors = [item.dominant_color.lower()]
+        if item.secondary_color:
+            item_colors.append(item.secondary_color.lower())
+        
+        if any(pref_color in item_color or item_color in pref_color 
+               for pref_color in color_prefs for item_color in item_colors):
+            score += 0.1
+        
+        # Lifestyle match
+        lifestyle = user_profile.get('lifestyle', '').lower()
+        if lifestyle and any(lifestyle in occasion.lower() for occasion in item.occasion_suitability):
+            score += 0.1
+    
+    return min(score, 1.0)  # Cap at 1.0
+
+def get_similar_clothing_types(clothing_type: str) -> List[str]:
+    """Get semantically similar clothing types"""
+    clothing_similarities = {
+        'shirt': ['blouse', 'top', 't-shirt', 'tank top'],
+        'dress': ['gown', 'frock', 'tunic'],
+        'pants': ['trousers', 'slacks', 'jeans', 'leggings'],
+        'skirt': ['dress', 'tunic'],
+        'jacket': ['blazer', 'coat', 'cardigan'],
+        'sweater': ['jumper', 'cardigan', 'pullover'],
+        'shoes': ['boots', 'sneakers', 'heels', 'flats']
+    }
+    return clothing_similarities.get(clothing_type, [])
+
+def is_color_family_match(color1: str, color2: str) -> bool:
+    """Check if two colors belong to the same family"""
+    color_families = {
+        'red': ['maroon', 'burgundy', 'coral', 'pink'],
+        'blue': ['navy', 'teal', 'turquoise'],
+        'green': ['olive', 'mint', 'emerald'],
+        'brown': ['tan', 'beige', 'cream'],
+        'gray': ['grey', 'silver'],
+        'black': ['charcoal', 'dark'],
+        'white': ['cream', 'ivory', 'off-white']
+    }
+    
+    for family, members in color_families.items():
+        if color1 in family or color1 in members:
+            if color2 in family or color2 in members:
+                return True
+    return False
+
+def is_pattern_family_match(pattern1: str, pattern2: str) -> bool:
+    """Check if two patterns belong to the same family"""
+    pattern_families = {
+        'striped': ['stripes', 'lines'],
+        'floral': ['flower', 'botanical', 'garden'],
+        'geometric': ['geometric', 'abstract', 'modern'],
+        'animal': ['leopard', 'zebra', 'snake', 'tiger'],
+        'plaid': ['tartan', 'checkered', 'gingham']
+    }
+    
+    for family, members in pattern_families.items():
+        if pattern1 in family or pattern1 in members:
+            if pattern2 in family or pattern2 in members:
+                return True
+    return False
+
+def filter_and_rank_results(items: List[FashionItem], query_attributes: Dict[str, List[str]], user_profile: Optional[dict] = None) -> List[Tuple[FashionItem, float]]:
+    """Filter and rank search results based on relevance"""
+    scored_items = []
+    
+    for item in items:
+        relevance_score = calculate_relevance_score(item, query_attributes, user_profile)
+        scored_items.append((item, relevance_score))
+    
+    # Sort by relevance score (descending)
+    scored_items.sort(key=lambda x: x[1], reverse=True)
+    
+    # Filter out very low relevance items (score < 0.2)
+    filtered_items = [(item, score) for item, score in scored_items if score >= 0.2]
+    
+    return filtered_items
+
 def search_fashion_items_in_qdrant(query: str, limit: int = 10, user_profile: Optional[dict] = None) -> List[FashionItem]:
     try:
-        enhanced_query = query
-        if user_profile:
-            style_context = f" {user_profile.get('style_preference', '')} style"
-            color_context = f" in {', '.join(user_profile.get('color_preference', []))} colors"
-            enhanced_query = f"{query}{style_context}{color_context}"
+        # Extract fashion attributes from the original query
+        query_attributes = extract_fashion_attributes(query)
         
+        # Enhance the search query
+        enhanced_query = enhance_search_query(query, user_profile)
+        
+        # Get embedding for enhanced query
         query_vector = get_gemini_embedding(enhanced_query)
+        
+        # Search with higher limit to allow for filtering
+        search_limit = min(limit * 3, 50)  # Get more results for better filtering
         
         qdrant_client = client_manager.get_qdrant_client()
         hits = qdrant_client.search(
             collection_name=QDRANT_COLLECTION_NAME,
             query_vector=query_vector,
-            limit=limit,
+            limit=search_limit,
             with_payload=True
         )
         
+        # Convert to fashion items
         fashion_items = []
         for hit in hits:
             try:
@@ -302,8 +607,14 @@ def search_fashion_items_in_qdrant(query: str, limit: int = 10, user_profile: Op
             except Exception as e:
                 print(f"Error converting item: {e}")
                 continue
-                
-        return fashion_items
+        
+        # Filter and rank results
+        scored_items = filter_and_rank_results(fashion_items, query_attributes, user_profile)
+        
+        # Return top results
+        top_items = [item for item, score in scored_items[:limit]]
+        
+        return top_items
         
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Fashion search failed: {e}")
@@ -492,6 +803,68 @@ def search_fashion_items(query: str, style_preferences: Optional[str] = None):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Fashion search failed: {e}")
 
+def advanced_search_fashion_items(
+    query: str, 
+    style_preferences: Optional[str] = None,
+    clothing_type: Optional[str] = None,
+    dominant_color: Optional[str] = None,
+    pattern_type: Optional[str] = None,
+    occasion: Optional[str] = None,
+    limit: int = 12
+):
+    try:
+        user_profile = generate_user_profile(style_preferences, f"Advanced search for: {query}")
+        
+        # Get initial results
+        items = search_fashion_items_in_qdrant(query, limit=limit * 2, user_profile=user_profile)
+        
+        # Apply additional filters
+        filtered_items = []
+        for item in items:
+            # Clothing type filter
+            if clothing_type and clothing_type.lower() not in item.clothing_type.lower():
+                continue
+                
+            # Color filter
+            if dominant_color:
+                item_colors = [item.dominant_color.lower()]
+                if item.secondary_color:
+                    item_colors.append(item.secondary_color.lower())
+                if dominant_color.lower() not in item_colors:
+                    continue
+            
+            # Pattern filter
+            if pattern_type and item.pattern_type:
+                if pattern_type.lower() not in item.pattern_type.lower():
+                    continue
+            
+            # Occasion filter
+            if occasion:
+                if not any(occasion.lower() in occ.lower() for occ in item.occasion_suitability):
+                    continue
+            
+            filtered_items.append(item)
+        
+        # Limit results
+        final_items = filtered_items[:limit]
+        
+        return {
+            "query": query,
+            "filters": {
+                "clothing_type": clothing_type,
+                "dominant_color": dominant_color,
+                "pattern_type": pattern_type,
+                "occasion": occasion
+            },
+            "personalization": user_profile if style_preferences else None,
+            "items": [item.dict() for item in final_items],
+            "total_results": len(final_items),
+            "filtered_from": len(items)
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Advanced fashion search failed: {e}")
+
 
 def get_choice_approval(item_description: str, user_style: Optional[str] = None):
     try:
@@ -633,6 +1006,18 @@ def api_find_fashion_twin(preferences: UserPreferencesRequest = None):
 def api_search_fashion_items(request: SearchRequest):
     return search_fashion_items(request.query, request.style_preferences)
 
+@app.post("/search/advanced", summary="Advanced Search with Filters")
+def api_advanced_search_fashion_items(request: AdvancedSearchRequest):
+    return advanced_search_fashion_items(
+        query=request.query,
+        style_preferences=request.style_preferences,
+        clothing_type=request.clothing_type,
+        dominant_color=request.dominant_color,
+        pattern_type=request.pattern_type,
+        occasion=request.occasion,
+        limit=request.limit
+    )
+
 @app.get("/search/{query}", summary="Search for Fashion Items (GET)")
 def api_search_fashion_items_get(query: str):
     return search_fashion_items(query)
@@ -672,6 +1057,68 @@ def api_browse_items(limit: int = 20):
         
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Browse failed: {e}")
+
+@app.get("/search/suggestions", summary="Get Search Suggestions")
+def api_get_search_suggestions(query: str = "", limit: int = 10):
+    """Get search suggestions based on partial query"""
+    try:
+        suggestions = []
+        
+        if query:
+            query_lower = query.lower()
+            
+            # Suggest clothing types
+            for clothing_type in FASHION_ATTRIBUTES['clothing_types']:
+                if clothing_type.startswith(query_lower) and len(suggestions) < limit:
+                    suggestions.append(f"{clothing_type}")
+            
+            # Suggest colors
+            for color in FASHION_ATTRIBUTES['colors']:
+                if color.startswith(query_lower) and len(suggestions) < limit:
+                    suggestions.append(f"{color} clothing")
+            
+            # Suggest patterns
+            for pattern in FASHION_ATTRIBUTES['patterns']:
+                if pattern.startswith(query_lower) and len(suggestions) < limit:
+                    suggestions.append(f"{pattern} pattern")
+            
+            # Suggest occasions
+            for occasion in FASHION_ATTRIBUTES['occasions']:
+                if occasion.startswith(query_lower) and len(suggestions) < limit:
+                    suggestions.append(f"{occasion} wear")
+            
+            # Suggest styles
+            for style in FASHION_ATTRIBUTES['styles']:
+                if style.startswith(query_lower) and len(suggestions) < limit:
+                    suggestions.append(f"{style} style")
+        
+        # Add popular combinations if no query or few suggestions
+        if len(suggestions) < 5:
+            popular_suggestions = [
+                "red summer dress",
+                "blue jeans casual",
+                "black formal suit",
+                "white blouse business",
+                "floral pattern dress",
+                "striped shirt casual",
+                "minimalist style",
+                "bohemian dress",
+                "elegant evening wear",
+                "comfortable casual wear"
+            ]
+            
+            for suggestion in popular_suggestions:
+                if len(suggestions) < limit and suggestion not in suggestions:
+                    suggestions.append(suggestion)
+        
+        return {
+            "query": query,
+            "suggestions": suggestions[:limit],
+            "total_suggestions": len(suggestions)
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Search suggestions failed: {e}")
 
 @app.get("/items/by-color/{color}", summary="Get Items by Color")
 def api_get_items_by_color(color: str, limit: int = 15):

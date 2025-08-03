@@ -151,6 +151,91 @@ export const apiService = {
     }
   },
 
+  async advancedSearch(params: {
+    query: string;
+    stylePreferences?: string;
+    clothingType?: string;
+    dominantColor?: string;
+    patternType?: string;
+    occasion?: string;
+    limit?: number;
+  }) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/search/advanced`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          query: params.query,
+          style_preferences: params.stylePreferences,
+          clothing_type: params.clothingType,
+          dominant_color: params.dominantColor,
+          pattern_type: params.patternType,
+          occasion: params.occasion,
+          limit: params.limit || 12,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        if (errorData?.detail) {
+          throw new ApiError(errorData.detail, response.status.toString());
+        } else {
+          throw new ApiError(
+            `Advanced search failed with status ${response.status}`,
+            response.status.toString()
+          );
+        }
+      }
+
+      const data = await response.json();
+      if (!data.items || !Array.isArray(data.items)) {
+        throw new ApiError(
+          "Invalid response format from server",
+          "INVALID_RESPONSE"
+        );
+      }
+
+      return data;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(
+        error instanceof Error ? error.message : "Advanced search request failed",
+        "NETWORK_ERROR"
+      );
+    }
+  },
+
+  async getSearchSuggestions(query: string = "", limit: number = 10) {
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/search/suggestions?query=${encodeURIComponent(query)}&limit=${limit}`
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        if (errorData?.detail) {
+          throw new ApiError(errorData.detail, response.status.toString());
+        } else {
+          throw new ApiError(
+            `Search suggestions failed with status ${response.status}`,
+            response.status.toString()
+          );
+        }
+      }
+
+      const data = await response.json();
+      return data;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(
+        error instanceof Error ? error.message : "Search suggestions request failed",
+        "NETWORK_ERROR"
+      );
+    }
+  },
+
   async filterItems(filters: {
     clothing_type?: string;
     dominant_color?: string;
